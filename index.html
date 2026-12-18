@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Para Naomi 🌷</title>
+  <meta name="theme-color" content="#FFF0F5">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Pétalos que caen de fondo -->
+  <div id="lluvia" aria-hidden="true"></div>
+
+  <!-- 1. ENTRADA -->
+  <section id="entrada" class="pantalla activa">
+    <pre id="flor-grande" aria-hidden="true"></pre>
+    <h1 id="titulo-entrada" class="maquina"></h1>
+    <button id="btn-abrir" class="btn oculto">toca para abrir 🌷</button>
+  </section>
+
+  <!-- 2. JARDÍN -->
+  <section id="jardin" class="pantalla">
+    <header class="cabecera">
+      <h2>El jardín de <span class="nombre"></span></h2>
+      <p class="sub">cada flor es una canción que me hace pensar en ti</p>
+      <p class="contador">llevamos <strong id="dias">0</strong> días desde el 23 de octubre 💗</p>
+      <p class="progreso"><span id="abiertas">0</span>/<span id="total">20</span> flores abiertas</p>
+      <div class="barra"><div id="barra-llena"></div></div>
+    </header>
+
+    <div id="macetas" class="macetas"></div>
+
+    <button id="btn-ramo" class="btn oculto">🌸 abrir tu ramo 🌸</button>
+
+    <footer class="pie">
+      <button id="btn-secreto" class="huellita" aria-label="palabra secreta">🐾</button>
+    </footer>
+  </section>
+
+  <!-- 3. TARJETA DE CANCIÓN -->
+  <div id="tarjeta" class="modal" role="dialog" aria-modal="true">
+    <div class="tarjeta">
+      <button class="cerrar" data-cerrar aria-label="cerrar">×</button>
+      <pre id="flor-tarjeta" class="flor-tarjeta" aria-hidden="true"></pre>
+      <p class="num" id="t-num"></p>
+      <h3 id="t-titulo"></h3>
+      <p class="artista" id="t-artista"></p>
+      <div id="t-player" class="player"></div>
+      <p id="t-texto" class="carta"></p>
+      <a id="t-link" class="link-spotify" target="_blank" rel="noopener">abrir en Spotify ↗</a>
+      <div class="nav-tarjeta">
+        <button id="t-prev" class="btn chico">← anterior</button>
+        <button id="t-next" class="btn chico">siguiente →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. RAMO FINAL -->
+  <div id="ramo" class="modal" role="dialog" aria-modal="true">
+    <div class="tarjeta ancha">
+      <button class="cerrar" data-cerrar aria-label="cerrar">×</button>
+      <pre id="flor-ramo" class="flor-ramo" aria-hidden="true"></pre>
+      <p id="carta-final" class="carta final"></p>
+      <p class="firma">— <span id="firma"></span></p>
+      <div id="player-playlist" class="player"></div>
+    </div>
+  </div>
+
+  <!-- 5. PALABRA SECRETA -->
+  <div id="secreto" class="modal" role="dialog" aria-modal="true">
+    <div class="tarjeta chica">
+      <button class="cerrar" data-cerrar aria-label="cerrar">×</button>
+      <p class="sub">¿sabes la palabra secreta?</p>
+      <input id="input-secreto" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="…">
+      <p id="pista" class="pista"></p>
+    </div>
+  </div>
+
+  <!-- Maki -->
+  <div id="maki" class="maki oculto" aria-hidden="true">
+    <pre id="maki-gato"></pre>
+    <p id="maki-texto" class="carta"></p>
+    <button class="btn chico" id="maki-cerrar">miau 🐾</button>
+  </div>
+
+  <script src="canciones.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
