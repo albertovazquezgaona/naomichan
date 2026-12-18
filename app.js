@@ -5,12 +5,10 @@
 
 const $ = (s) => document.querySelector(s);
 const CLAVE = "jardin-naomi-abiertas";
-
-/* ---------- Utilidades ---------- */
+const reducido = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const ease = (x) => 1 - Math.pow(1 - x, 3);
-const esc = (c) => (c === "<" ? "&lt;" : c === ">" ? "&gt;" : c === "&" ? "&amp;" : c);
-const reducido = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const dobleFrame = (fn) => requestAnimationFrame(() => requestAnimationFrame(fn));
 
 function leerAbiertas() {
   try { return new Set(JSON.parse(localStorage.getItem(CLAVE) || "[]")); }
@@ -20,226 +18,206 @@ function guardarAbiertas(set) {
   try { localStorage.setItem(CLAVE, JSON.stringify([...set])); } catch {}
 }
 
-/* Efecto máquina de escribir; devuelve una función para terminar al instante */
+/* Efecto de escritura; tocar el texto lo completa al instante */
 function escribir(el, texto, vel = 24) {
   if (el._cancelar) el._cancelar();
   let i = 0, vivo = true, timer;
   el.textContent = "";
-  el.classList.remove("listo");
   const paso = () => {
     if (!vivo) return;
     i++;
     el.textContent = texto.slice(0, i);
     if (i < texto.length) {
       const ch = texto[i - 1];
-      const pausa = ".,:;!?\n".includes(ch) ? vel * 8 : vel;
-      timer = setTimeout(paso, pausa);
-    } else el.classList.add("listo");
+      timer = setTimeout(paso, ".,:;!?\n".includes(ch) ? vel * 8 : vel);
+    }
   };
-  const terminar = () => { vivo = false; clearTimeout(timer); el.textContent = texto; el.classList.add("listo"); };
+  const terminar = () => { vivo = false; clearTimeout(timer); el.textContent = texto; };
   el._cancelar = () => { vivo = false; clearTimeout(timer); };
   el.onclick = terminar;
   if (reducido) terminar(); else timer = setTimeout(paso, vel);
-  return terminar;
 }
 
 /* =========================================================
-   Flores ASCII procedurales (la animación grande)
+   Flores en SVG
    ========================================================= */
-const RAMPA = " .:-=+*#%@";
+let uid = 0;
 
-function dibujarFlores(W, H, t, tiempo, flores, extras = {}) {
-  const ch = Array.from({ length: H }, () => Array(W).fill(" "));
-  const cl = Array.from({ length: H }, () => Array(W).fill(""));
-  const poner = (x, y, c, k) => {
-    x = Math.round(x); y = Math.round(y);
-    if (x >= 0 && x < W && y >= 0 && y < H) { ch[y][x] = c; cl[y][x] = k; }
-  };
+const FORMAS = {
+  redondo: (L, W) => `M0 0C${W} ${-L * .25} ${W * .95} ${-L * .92} 0 ${-L}C${-W * .95} ${-L * .92} ${-W} ${-L * .25} 0 0Z`,
+  muesca: (L, W) => `M0 0C${W} ${-L * .3} ${W * 1.05} ${-L * .82} ${W * .55} ${-L}Q${W * .2} ${-L * .86} 0 ${-L * .9}Q${-W * .2} ${-L * .86} ${-W * .55} ${-L}C${-W * 1.05} ${-L * .82} ${-W} ${-L * .3} 0 0Z`,
+  copa: (L, W) => `M0 0C${W * 1.15} ${-L * .2} ${W * 1.1} ${-L * .78} ${W * .38} ${-L}Q0 ${-L * .86} ${-W * .38} ${-L}C${-W * 1.1} ${-L * .78} ${-W * 1.15} ${-L * .2} 0 0Z`,
+};
 
-  flores.forEach((f, n) => {
-    const fase = n * 1.7;
-    const sway = (y) => Math.sin(tiempo * 1.3 + fase + y * 0.22) * 0.7 * ((H - y) / H);
+const ESPECIES = {
+  peonia: {
+    capas: [
+      { n: 8, L: 31, W: 18, forma: "redondo", g: ["--rosa-medio", "--peonia"], off: 0 },
+      { n: 7, L: 24, W: 14, forma: "redondo", g: ["--rosa", "--peonia"], off: 22 },
+      { n: 6, L: 15, W: 10, forma: "redondo", g: ["--rosa", "--rosa-medio"], off: 8 },
+    ],
+    centro: () => `<circle r="4.5" style="fill:var(--polen)"/><circle r="2" style="fill:var(--rosa)"/>`,
+  },
+  cosmos: {
+    capas: [{ n: 8, L: 32, W: 12, forma: "muesca", g: ["--rosa", "--peonia"], off: 0 }],
+    centro: () => `<circle r="6.5" style="fill:var(--polen)"/>` +
+      Array.from({ length: 9 }, (_, k) => {
+        const a = (k / 9) * Math.PI * 2;
+        return `<circle cx="${(Math.cos(a) * 4.2).toFixed(2)}" cy="${(Math.sin(a) * 4.2).toFixed(2)}" r="1" style="fill:var(--tinta);opacity:.45"/>`;
+      }).join(""),
+  },
+  margarita: {
+    capas: [{ n: 16, L: 29, W: 5.2, forma: "redondo", g: ["--peonia", "--blanco-petalo"], off: 0 }],
+    centro: () => `<circle r="7.5" style="fill:var(--polen)"/><circle r="7.5" style="fill:none;stroke:var(--tinta);stroke-opacity:.15;stroke-width:1.5"/>`,
+  },
+  anemona: {
+    capas: [
+      { n: 6, L: 28, W: 19, forma: "redondo", g: ["--rosa", "--peonia"], off: 0 },
+      { n: 6, L: 17, W: 11, forma: "redondo", g: ["--rosa", "--rosa-medio"], off: 30 },
+    ],
+    centro: () => `<circle r="6" style="fill:var(--tinta)"/>` +
+      Array.from({ length: 12 }, (_, k) => {
+        const a = (k / 12) * Math.PI * 2;
+        return `<circle cx="${(Math.cos(a) * 8).toFixed(2)}" cy="${(Math.sin(a) * 8).toFixed(2)}" r="1.1" style="fill:var(--tinta)"/>`;
+      }).join(""),
+  },
+  tulipan: {
+    giros: [-30, 30, -11, 11, 0],
+    capa: { L: 33, W: 13, forma: "copa", g: ["--rosa", "--peonia"] },
+    centro: () => "",
+  },
+};
+const TIPOS = ["peonia", "cosmos", "margarita", "anemona", "tulipan"];
 
-    // --- Tallo (de la base a la cabeza) ---
-    const gT = clamp(t / 0.35);
-    const largo = H - 1 - f.hy;
-    const hasta = Math.round(largo * gT);
-    let xPrev = null;
-    for (let s = 0; s <= hasta; s++) {
-      const y = H - 1 - s;
-      const u = s / Math.max(largo, 1);
-      const x = f.bx + (f.hx - f.bx) * u + sway(y);
-      let c = "|";
-      if (xPrev !== null) {
-        const d = x - xPrev;
-        if (d > 0.35) c = "/"; else if (d < -0.35) c = "\\";
-      }
-      poner(x, y, c, "t");
-      xPrev = x;
-    }
+function grad(id, base, punta) {
+  return `<linearGradient id="${id}" x1="0" y1="1" x2="0" y2="0">
+    <stop offset="0" style="stop-color:var(${base})"/><stop offset="1" style="stop-color:var(${punta})"/></linearGradient>`;
+}
 
-    // --- Hojas ---
-    if (f.hojas) {
-      const gH = ease(clamp((t - 0.25) / 0.3));
-      [[H - 6, 1], [H - 11, -1]].forEach(([yh, lado], j) => {
-        if (yh <= f.hy + 2) return;
-        const u = (H - 1 - yh) / largo;
-        const x0 = f.bx + (f.hx - f.bx) * u + sway(yh);
-        for (let dx = 1; dx <= 7; dx++) for (let dy = -2; dy <= 1; dy++) {
-          const ex = (dx - 3.8) / 3.6, ey = (dy + 0.4) / 1.5 + (dx - 4) * 0.12;
-          const d = ex * ex + ey * ey;
-          if (d < gH * 0.95) {
-            const v = 1 - d;
-            poner(x0 + dx * lado, yh + dy, RAMPA[clamp(Math.floor(v * 6) + 1, 1, 6)], "t");
-          }
-        }
-      });
-    }
+function petalo(d, L, fill, rot, i) {
+  return `<g class="p" style="--r:${rot.toFixed(1)}deg;--i:${i}">` +
+    `<path d="${d}" style="fill:url(#${fill})"/>` +
+    `<path d="M0 -3L0 ${(-L * .72).toFixed(1)}" style="stroke:var(--tinta);stroke-opacity:.09;stroke-width:.7;fill:none"/></g>`;
+}
 
-    // --- Cabeza de la flor ---
-    const b = ease(clamp((t - 0.38) / 0.62));
-    if (b <= 0) {
-      if (gT >= 1) poner(f.hx + sway(f.hy), f.hy, "o", "c2");
-      return;
-    }
-    const cx = f.hx + sway(f.hy), cy = f.hy;
-    const Rm = f.R, k = f.k, rot = tiempo * 0.08 + fase;
-    const asp = 2.1;
-    for (let y = Math.floor(cy - Rm - 1); y <= cy + Rm + 1; y++) {
-      for (let x = Math.floor(cx - Rm * asp - 2); x <= cx + Rm * asp + 2; x++) {
-        const dx = (x - cx) / asp, dy = y - cy;
-        const r = Math.hypot(dx, dy);
-        const th = Math.atan2(dy, dx) + rot;
-        const forma = 0.3 + 0.7 * Math.pow(Math.abs(Math.cos((k * th) / 2)), 0.7);
-        const R = b * Rm * forma;
-        if (r < R) {
-          const interior = r < b * Rm * 0.4;
-          let v = Math.pow(1 - r / R, 0.8) * 0.85 + 0.1 + Math.sin(tiempo * 2 + r * 1.1) * 0.04;
-          const idx = clamp(Math.floor(v * (RAMPA.length - 1)) + 1, 1, RAMPA.length - 1);
-          poner(x, y, RAMPA[idx], interior ? (f.tono2 || "c3") : (f.tono || "c2"));
-        }
-      }
-    }
-    // Centro
-    if (b > 0.3) {
-      poner(cx, cy, "@", "ce");
-      if (b > 0.6) { poner(cx - 1, cy, "(", "ce"); poner(cx + 1, cy, ")", "ce"); }
-    }
-  });
-
-  // Moño del ramo
-  if (extras.mono && t > 0.5) {
-    const y = H - 5, x = extras.mono;
-    "<(@)>".split("").forEach((c, i) => poner(x - 2 + i, y, c, "c3"));
-    poner(x - 3, y + 1, "/", "c3"); poner(x + 3, y + 1, "\\", "c3");
-  }
-
-  // Destellitos alrededor cuando ya floreció
-  if (t >= 1 && extras.destellos) {
-    extras.destellos.forEach(([x, y, f]) => {
-      const brillo = Math.sin(tiempo * 2 + f);
-      if (brillo > 0.2 && ch[y] && ch[y][x] === " ") poner(x, y, brillo > 0.75 ? "*" : "·", "c2");
+/* Devuelve { defs, html } de la cabeza de una flor centrada en 0,0 */
+function cabeza(tipo) {
+  const e = ESPECIES[tipo];
+  const id = "g" + (uid++);
+  let defs = "", html = "", i = 0;
+  if (e.giros) {
+    defs += grad(id + "a", ...e.capa.g);
+    defs += grad(id + "b", "--rosa", "--rosa-medio");
+    const d = FORMAS[e.capa.forma](e.capa.L, e.capa.W);
+    e.giros.forEach((r, k) => (html += petalo(d, e.capa.L, k >= 2 && k < 4 ? id + "b" : id + "a", r, i++)));
+  } else {
+    e.capas.forEach((c, li) => {
+      defs += grad(id + li, ...c.g);
+      const d = FORMAS[c.forma](c.L, c.W);
+      for (let k = 0; k < c.n; k++) html += petalo(d, c.L, id + li, (360 / c.n) * k + c.off, i++);
     });
   }
-
-  // A HTML agrupando colores
-  let html = "";
-  for (let y = 0; y < H; y++) {
-    let actual = null;
-    for (let x = 0; x < W; x++) {
-      const k = ch[y][x] === " " ? "" : cl[y][x];
-      if (k !== actual) {
-        if (actual) html += "</span>";
-        if (k) html += `<span class="${k}">`;
-        actual = k;
-      }
-      html += esc(ch[y][x]);
-    }
-    if (actual) html += "</span>";
-    html += "\n";
-  }
-  return html;
+  const boton = `<g class="boton">
+    <path d="M0 4C9 -2 8.5 -17 0 -25C-8.5 -17 -9 -2 0 4Z" style="fill:var(--rosa-medio)"/>
+    <path d="M0 4C-6 0 -9.5 -8 -7.5 -14C-4 -7 -2 -3 0 4ZM0 4C6 0 9.5 -8 7.5 -14C4 -7 2 -3 0 4Z" style="fill:var(--salvia)"/></g>`;
+  return { defs, html: `<g class="cabeza">${html}<g class="centro">${e.centro()}</g>${boton}</g>` };
 }
 
-/* Anima una o varias flores dentro de un <pre> */
-function animarFlores(pre, { W, H, flores, duracion = 5000, extras = {} }) {
-  let inicio = null, vivo = true;
-  extras.destellos = extras.destellos || Array.from({ length: 14 }, () => [
-    Math.floor(Math.random() * W), Math.floor(Math.random() * (H * 0.6)), Math.random() * 6,
-  ]);
-  let ultimo = 0;
-  const frame = (ts) => {
-    if (!vivo) return;
-    if (inicio === null) inicio = ts;
-    if (ts - ultimo > 45) { // ~22 fps, ligero para celular
-      const t = reducido ? 1 : clamp((ts - inicio) / duracion);
-      pre.innerHTML = dibujarFlores(W, H, t, ts / 1000, flores, extras);
-      ultimo = ts;
-    }
-    requestAnimationFrame(frame);
-  };
-  requestAnimationFrame(frame);
-  return () => { vivo = false; };
+/* Flor completa con tallo, 120 × 170 */
+function florSVG(tipo, { semilla = 0, abierta = false, creciendo = false } = {}) {
+  const c = cabeza(tipo);
+  const curva = [-9, 7, -5, 10, -7][semilla % 5];
+  const yCab = tipo === "tulipan" ? 76 : 58;
+  const hojas = [
+    `<path class="hoja-planta h1" style="--ox:61px;--oy:132px;fill:var(--salvia)" d="M61 132C70 118 86 113 97 115C89 128 75 136 61 132Z"/>`,
+    `<path class="hoja-planta h2" style="--ox:59px;--oy:110px;fill:var(--salvia-osc)" d="M59 110C51 98 37 94 27 97C34 108 47 114 59 110Z"/>`,
+  ];
+  const usar = semilla % 3 === 1 ? [hojas[0]] : semilla % 3 === 2 ? [hojas[1]] : hojas;
+  return `<svg viewBox="0 0 120 170" class="${abierta ? "abierta" : ""} ${creciendo ? "creciendo" : ""}">
+    <defs>${c.defs}</defs>
+    <path class="tallo" pathLength="1" d="M60 170C${60 + curva} 136 ${60 - curva} 102 60 ${yCab + 4}" style="fill:none;stroke:var(--salvia);stroke-width:3;stroke-linecap:round"/>
+    ${usar.join("")}
+    <g transform="translate(60 ${yCab}) scale(1.22)">${c.html}</g>
+  </svg>`;
 }
 
-/* =========================================================
-   Flores pequeñas del jardín (arte fijo)
-   ========================================================= */
-const CABEZAS = [
-  [String.raw`  .-.  `, String.raw`-( o )-`, String.raw`  '-'  `],
-  [String.raw` \/V\/ `, String.raw` | * | `, String.raw`  \_/  `],
-  [String.raw` .@@@. `, String.raw`(@(@)@)`, String.raw` '@@@' `],
-  [String.raw` \ | / `, String.raw`-- * --`, String.raw` / | \ `],
-  [String.raw`  ___  `, String.raw` ( o ) `, String.raw` /\/\/\ `.slice(0, 7)],
-];
-const BOTON = [String.raw`       `, String.raw`  /^\  `, String.raw`  \_/  `];
-const TALLOS = [
-  [String.raw`   |   `, String.raw`  \|/  `],
-  [String.raw`   |/  `, String.raw`  \|   `],
-  [String.raw`  \|   `, String.raw`   |/  `],
-];
-const TONOS = ["c", "c2", "c3"];
+/* Solo la cabeza (para la tarjeta) */
+function cabezaSVG(tipo) {
+  const c = cabeza(tipo);
+  const dy = tipo === "tulipan" ? 14 : 0;
+  return `<svg viewBox="-42 -42 84 84"><defs>${c.defs}</defs><g transform="translate(0 ${dy})">${c.html}</g></svg>`;
+}
 
-function htmlFlorChica(i, abierta) {
-  const cab = abierta ? CABEZAS[i % CABEZAS.length] : BOTON;
-  const tono = TONOS[i % 3];
-  let html = "";
-  cab.forEach((linea, li) => {
-    [...linea].forEach((c, ci) => {
-      if (c === " ") { html += " "; return; }
-      const k = abierta && li === 1 && ci === 3 ? "ce" : tono;
-      html += `<span class="${k}">${esc(c)}</span>`;
-    });
-    html += "\n";
+/* Ramo final */
+function ramoSVG() {
+  const flores = [
+    { t: "margarita", x: 102, y: 92, s: .85 },
+    { t: "tulipan", x: 200, y: 96, s: .95 },
+    { t: "cosmos", x: 80, y: 152, s: 1 },
+    { t: "anemona", x: 220, y: 150, s: .95 },
+    { t: "peonia", x: 150, y: 122, s: 1.35 },
+  ];
+  let defs = "", tallos = "", cabezas = "";
+  flores.forEach((f, k) => {
+    const c = cabeza(f.t);
+    defs += c.defs;
+    const yc = f.y + (f.t === "tulipan" ? 14 * f.s : 0);
+    tallos += `<path class="tallo" pathLength="1" d="M${148 + k} 330Q${(148 + f.x) / 2 + (k - 2) * 6} 240 ${f.x} ${yc}" style="fill:none;stroke:var(--salvia);stroke-width:2.6;stroke-linecap:round"/>`;
+    cabezas += `<g transform="translate(${f.x} ${yc}) scale(${f.s})">${c.html}</g>`;
   });
-  TALLOS[i % TALLOS.length].forEach((l) => (html += `<span class="t">${l}</span>\n`));
-  return html;
+  const hojitas = `
+    <path d="M140 232C124 214 104 210 92 214C104 230 124 238 140 232Z" style="fill:var(--salvia-osc)"/>
+    <path d="M160 226C178 206 198 204 210 208C198 226 178 232 160 226Z" style="fill:var(--salvia)"/>`;
+  const cono = `<path d="M86 240L214 240L172 366L128 366Z" style="fill:var(--peonia);fill-opacity:.55;stroke:var(--rosa);stroke-opacity:.35;stroke-width:1"/>
+    <path d="M86 240L150 252L214 240" style="fill:none;stroke:var(--rosa);stroke-opacity:.35;stroke-width:1"/>`;
+  const mono = `<g style="fill:var(--rosa)">
+    <path d="M150 272C128 252 110 260 116 276C122 290 142 282 150 272Z"/>
+    <path d="M150 272C172 252 190 260 184 276C178 290 158 282 150 272Z"/>
+    <path d="M147 274L132 318L141 313L146 320Z"/><path d="M153 274L168 318L159 313L154 320Z"/>
+    <ellipse cx="150" cy="273" rx="6" ry="5"/></g>`;
+  return `<svg viewBox="0 0 300 380"><defs>${defs}</defs>${tallos}${hojitas}${cabezas}${cono}${mono}</svg>`;
 }
 
+/* Maki */
+const GATO = `<svg viewBox="0 0 80 84"><g style="fill:var(--tinta)">
+  <path d="M22 82C18 60 24 45 40 43C56 45 62 60 58 82Z"/>
+  <circle cx="40" cy="32" r="16"/><path d="M26 25L25 8L37 19ZM54 25L55 8L43 19Z"/></g>
+  <path d="M57 79C72 77 76 64 69 55" style="fill:none;stroke:var(--tinta);stroke-width:5;stroke-linecap:round"/>
+  <ellipse class="ojo" cx="34" cy="31" rx="2.6" ry="3.3" style="fill:var(--polen)"/>
+  <ellipse class="ojo" cx="46" cy="31" rx="2.6" ry="3.3" style="fill:var(--polen)"/>
+  <path d="M38.4 37.2L40 38.8L41.6 37.2" style="fill:none;stroke:var(--peonia);stroke-width:1.3;stroke-linecap:round"/></svg>`;
+const GATO_ASOMA = `<svg viewBox="0 0 80 60"><g style="fill:var(--tinta)">
+  <circle cx="40" cy="42" r="22"/><path d="M21 33L19 8L35 24ZM59 33L61 8L45 24Z"/></g>
+  <ellipse class="ojo" cx="32" cy="40" rx="3.4" ry="4.2" style="fill:var(--polen)"/>
+  <ellipse class="ojo" cx="48" cy="40" rx="3.4" ry="4.2" style="fill:var(--polen)"/></svg>`;
+
 /* =========================================================
-   Lluvia de pétalos y chispas al tocar
+   Pétalos que caen y chispas al tocar
    ========================================================= */
-const PETALOS = ["*", "·", "°", "✿", "❀", "'", "❁"];
+const COLORES_PETALO = ["--peonia", "--rosa-medio", "--blanco-petalo", "--peonia"];
+const petaloSVG = (color) =>
+  `<svg viewBox="-10 -23 20 25"><path d="${FORMAS.redondo(21, 8)}" style="fill:var(${color})"/></svg>`;
+
 function lanzarPetalo() {
   const lluvia = $("#lluvia");
-  if (lluvia.childElementCount > 26) return;
-  const p = document.createElement("span");
-  p.className = "petalo";
-  p.textContent = PETALOS[Math.floor(Math.random() * PETALOS.length)];
-  p.style.left = Math.random() * 100 + "vw";
-  p.style.fontSize = 10 + Math.random() * 12 + "px";
-  p.style.setProperty("--dx", (Math.random() * 120 - 60) + "px");
-  p.style.setProperty("--rot", (Math.random() * 540 - 270) + "deg");
-  p.style.animationDuration = 7 + Math.random() * 7 + "s";
-  p.addEventListener("animationend", () => p.remove());
-  lluvia.appendChild(p);
+  if (lluvia.childElementCount > 22) return;
+  const w = document.createElement("div");
+  w.className = "petalo";
+  w.innerHTML = petaloSVG(COLORES_PETALO[Math.floor(Math.random() * COLORES_PETALO.length)]);
+  w.style.left = Math.random() * 100 + "vw";
+  w.style.setProperty("--t", 9 + Math.random() * 10 + "px");
+  w.style.setProperty("--dx", (Math.random() * 160 - 80) + "px");
+  w.style.setProperty("--rot", (Math.random() * 720 - 360) + "deg");
+  w.style.animationDuration = 9 + Math.random() * 8 + "s";
+  w.addEventListener("animationend", () => w.remove());
+  lluvia.appendChild(w);
 }
 function chispas(x, y, n = 7) {
   for (let i = 0; i < n; i++) {
-    const s = document.createElement("span");
+    const s = document.createElement("div");
     s.className = "chispa";
-    s.textContent = ["✿", "*", "❀", "·", "♡"][i % 5];
-    s.style.left = x + "px"; s.style.top = y + "px";
+    s.innerHTML = petaloSVG(COLORES_PETALO[i % COLORES_PETALO.length]);
+    s.style.left = x - 6 + "px"; s.style.top = y - 6 + "px";
     const a = Math.random() * Math.PI * 2, d = 30 + Math.random() * 50;
     s.style.setProperty("--dx", Math.cos(a) * d + "px");
     s.style.setProperty("--dy", Math.sin(a) * d - 20 + "px");
@@ -250,35 +228,38 @@ function chispas(x, y, n = 7) {
 }
 
 /* =========================================================
-   Pantalla de entrada
+   Entrada
    ========================================================= */
-let pararFlorGrande;
 function iniciarEntrada() {
-  pararFlorGrande = animarFlores($("#flor-grande"), {
-    W: 46, H: 30, duracion: 5200,
-    flores: [{ bx: 23, hx: 23, hy: 10, k: 5, R: 8.5, hojas: true }],
-  });
+  const cont = $("#flor-grande");
+  cont.innerHTML = florSVG("peonia", { creciendo: !reducido, semilla: 0 });
+  const svg = cont.querySelector("svg");
+  setTimeout(() => svg.classList.add("abierta"), reducido ? 0 : 2100);
+
   setTimeout(() => {
-    escribir($("#titulo-entrada"), `Para ${CONFIG.nombre}`, 110);
-  }, reducido ? 0 : 2600);
-  setTimeout(() => $("#btn-abrir").classList.remove("oculto"), reducido ? 0 : 5600);
+    const h = $("#titulo-entrada");
+    h.innerHTML = [...`Para ${CONFIG.nombre}`]
+      .map((c, i) => `<span class="letra" style="--i:${i}" aria-hidden="true">${c === " " ? "&nbsp;" : c}</span>`)
+      .join("");
+  }, reducido ? 0 : 3000);
+  setTimeout(() => $("#btn-abrir").classList.remove("escondido"), reducido ? 0 : 4600);
 }
 
 $("#btn-abrir").addEventListener("click", (e) => {
   chispas(e.clientX, e.clientY, 12);
   setTimeout(() => {
-    pararFlorGrande && pararFlorGrande();
     $("#entrada").classList.remove("activa");
     $("#jardin").classList.add("activa");
     window.scrollTo(0, 0);
     construirJardin();
-  }, 350);
+  }, 300);
 });
 
 /* =========================================================
    Jardín
    ========================================================= */
 let abiertas = leerAbiertas();
+const tipoDe = (i) => TIPOS[(i * 3) % TIPOS.length];
 
 function diasJuntos() {
   const { anio, mes, dia } = CONFIG.inicio;
@@ -287,10 +268,9 @@ function diasJuntos() {
   const h = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
   return Math.max(0, Math.round((h - ini) / 86400000));
 }
-
 function animarNumero(el, fin) {
   if (reducido) { el.textContent = fin; return; }
-  const t0 = performance.now(), dur = 1600;
+  const t0 = performance.now(), dur = 1800;
   const paso = (t) => {
     const u = clamp((t - t0) / dur);
     el.textContent = Math.round(ease(u) * fin);
@@ -306,12 +286,13 @@ function construirJardin() {
 
   const cont = $("#macetas");
   cont.innerHTML = "";
+  const alturas = [0, 1.6, .5, 2, .9];
   CANCIONES.forEach((c, i) => {
     const b = document.createElement("button");
     b.className = "maceta";
-    b.style.animationDelay = i * 0.06 + "s";
-    b.setAttribute("aria-label", `${c.titulo} — ${c.artista}`);
-    b.innerHTML = `<pre class="flor" style="--delay:${(-i * 0.37).toFixed(2)}s"></pre><span class="etiqueta"></span>`;
+    b.style.setProperty("--y", alturas[(i * 2) % 5] + "rem");
+    b.setAttribute("aria-label", `${c.titulo}, de ${c.artista}`);
+    b.innerHTML = `<div class="tallo-wrap" style="--delay:${(-i * .53).toFixed(2)}s">${florSVG(tipoDe(i), { semilla: i, abierta: abiertas.has(i) })}</div><span class="etiqueta"></span>`;
     b.querySelector(".etiqueta").textContent = c.titulo;
     b.addEventListener("click", (e) => { chispas(e.clientX, e.clientY); abrirTarjeta(i); });
     cont.appendChild(b);
@@ -323,14 +304,13 @@ function actualizarJardin() {
   document.querySelectorAll(".maceta").forEach((b, i) => {
     const ab = abiertas.has(i);
     b.classList.toggle("cerrada", !ab);
-    b.querySelector(".flor").innerHTML = htmlFlorChica(i, ab);
+    b.querySelector("svg").classList.toggle("abierta", ab);
   });
   const n = abiertas.size, total = CANCIONES.length;
   $("#abiertas").textContent = n;
-  $("#barra-llena").style.width = (n / total) * 100 + "%";
   const btn = $("#btn-ramo");
-  if (n >= total && btn.classList.contains("oculto")) {
-    btn.classList.remove("oculto");
+  if (n >= total && btn.classList.contains("escondido")) {
+    btn.classList.remove("escondido");
     for (let i = 0; i < 18; i++) setTimeout(lanzarPetalo, i * 90);
   }
 }
@@ -338,19 +318,19 @@ function actualizarJardin() {
 /* =========================================================
    Tarjeta de canción
    ========================================================= */
-let actual = 0, pararFlorTarjeta;
+let actual = 0;
 
-function abrirModal(id) { $(id).classList.add("abierto"); document.body.style.overflow = "hidden"; }
+function abrirModal(sel) { $(sel).classList.add("abierto"); document.body.style.overflow = "hidden"; }
 function cerrarModal(m) {
+  if (!m.classList.contains("abierto")) return;
   m.classList.remove("abierto");
   document.body.style.overflow = "";
   if (m.id === "tarjeta") {
     $("#t-player").innerHTML = ""; // detiene la música
-    pararFlorTarjeta && pararFlorTarjeta();
     if ($("#t-texto")._cancelar) $("#t-texto")._cancelar();
-    actualizarJardin();
+    setTimeout(actualizarJardin, 250); // la flor se abre al volver al jardín
   }
-  if (m.id === "ramo") { $("#player-playlist").innerHTML = ""; pararRamo && pararRamo(); }
+  if (m.id === "ramo") $("#player-playlist").innerHTML = "";
 }
 
 function iframeSpotify(tipo, id, alto) {
@@ -369,7 +349,7 @@ function abrirTarjeta(i) {
   abiertas.add(actual);
   guardarAbiertas(abiertas);
 
-  $("#t-num").textContent = `FLOR ${String(actual + 1).padStart(2, "0")} DE ${CANCIONES.length}`;
+  $("#t-num").textContent = `${actual + 1} de ${CANCIONES.length}`;
   $("#t-titulo").textContent = c.titulo;
   $("#t-artista").textContent = c.artista;
   $("#t-link").href = `https://open.spotify.com/track/${c.id}`;
@@ -377,34 +357,25 @@ function abrirTarjeta(i) {
   pl.innerHTML = "";
   pl.appendChild(iframeSpotify("track", c.id, 152));
 
-  pararFlorTarjeta && pararFlorTarjeta();
-  pararFlorTarjeta = animarFlores($("#flor-tarjeta"), {
-    W: 26, H: 12, duracion: 1600,
-    flores: [{ bx: 13, hx: 13, hy: 4, k: [5, 6, 4, 7, 8][actual % 5], R: 3.6, tono: TONOS[actual % 3] === "c" ? "c" : "c2" }],
-  });
+  const ft = $("#flor-tarjeta");
+  ft.innerHTML = cabezaSVG(tipoDe(actual));
+  dobleFrame(() => ft.querySelector("svg").classList.add("abierta"));
 
   abrirModal("#tarjeta");
+  $("#tarjeta .hoja").scrollTop = 0;
   escribir($("#t-texto"), c.texto, 26);
 }
-
 $("#t-prev").addEventListener("click", () => abrirTarjeta(actual - 1));
 $("#t-next").addEventListener("click", () => abrirTarjeta(actual + 1));
 
 /* =========================================================
    Ramo final
    ========================================================= */
-let pararRamo;
 $("#btn-ramo").addEventListener("click", (e) => {
   chispas(e.clientX, e.clientY, 14);
-  pararRamo = animarFlores($("#flor-ramo"), {
-    W: 56, H: 28, duracion: 4800,
-    extras: { mono: 28 },
-    flores: [
-      { bx: 27, hx: 13, hy: 12, k: 6, R: 4.6, tono: "c2", tono2: "c" },
-      { bx: 29, hx: 43, hy: 12, k: 5, R: 4.6, tono: "c",  tono2: "c3" },
-      { bx: 28, hx: 28, hy: 6,  k: 7, R: 5.6, tono: "c2", tono2: "c3", hojas: true },
-    ],
-  });
+  const fr = $("#flor-ramo");
+  fr.innerHTML = ramoSVG();
+  dobleFrame(() => setTimeout(() => fr.querySelector("svg").classList.add("abierta"), 350));
   $("#firma").textContent = CONFIG.firma;
   const pp = $("#player-playlist");
   pp.innerHTML = "";
@@ -415,27 +386,19 @@ $("#btn-ramo").addEventListener("click", (e) => {
 });
 
 /* =========================================================
-   Palabra secreta: Maki 🐾
+   Palabra secreta: Maki
    ========================================================= */
-const GATO = String.raw` /\_/\
-( o.o )
- > ^ <`;
-const GATO_CAMINA = String.raw` /\_/\
-( ^.^ )~
- (")(")`;
-
 function modoMaki() {
   const noche = document.body.classList.toggle("noche");
   cerrarModal($("#secreto"));
-  if (!noche) { $("#maki").classList.add("oculto"); return; }
-  $("#maki-gato").textContent = GATO;
-  $("#maki").classList.remove("oculto");
+  const asoma = $("#maki-asoma");
+  if (!noche) { $("#maki").classList.add("escondido"); asoma.classList.remove("ve"); return; }
+  $("#maki-gato").innerHTML = GATO;
+  $("#maki").classList.remove("escondido");
   escribir($("#maki-texto"), CONFIG.textoMaki, 28);
-  const g = document.createElement("pre");
-  g.className = "gato-caminante";
-  g.textContent = GATO_CAMINA;
-  g.addEventListener("animationend", () => g.remove());
-  document.body.appendChild(g);
+  asoma.innerHTML = GATO_ASOMA;
+  asoma.style.left = 8 + Math.random() * 60 + "vw";
+  setTimeout(() => asoma.classList.add("ve"), 600);
   for (let i = 0; i < 15; i++) setTimeout(lanzarPetalo, i * 80);
 }
 
@@ -448,11 +411,11 @@ $("#btn-secreto").addEventListener("click", () => {
 $("#input-secreto").addEventListener("input", (e) => {
   const v = e.target.value.trim().toLowerCase();
   if (v === CONFIG.palabraSecreta) modoMaki();
-  else if (v.length >= CONFIG.palabraSecreta.length) $("#pista").textContent = "pista: es pequeñita, peluda y siempre está con nosotros 🐾";
+  else if (v.length >= CONFIG.palabraSecreta.length) $("#pista").textContent = "Pista: es pequeñita, peluda y casi siempre está con nosotros.";
 });
-$("#maki-cerrar").addEventListener("click", () => $("#maki").classList.add("oculto"));
+$("#maki-cerrar").addEventListener("click", () => $("#maki").classList.add("escondido"));
 
-// En computadora también funciona escribiéndola en cualquier parte
+// En computadora también funciona escribiéndola en cualquier parte del jardín
 let buffer = "";
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") document.querySelectorAll(".modal.abierto").forEach(cerrarModal);
@@ -466,15 +429,15 @@ document.querySelectorAll(".modal").forEach((m) => {
   m.addEventListener("click", (e) => { if (e.target === m || e.target.hasAttribute("data-cerrar")) cerrarModal(m); });
 });
 
-/* ---------- Pétalos al tocar cualquier parte ---------- */
+/* ---------- Pétalos al tocar el fondo ---------- */
 document.addEventListener("pointerdown", (e) => {
-  if (e.target.closest("button, a, input, iframe, .tarjeta, .maki")) return;
+  if (e.target.closest("button, a, input, iframe, .hoja, .maki")) return;
   chispas(e.clientX, e.clientY, 5);
 });
 
 /* ---------- Arranque ---------- */
 const params = new URLSearchParams(location.search);
 if (params.has("reiniciar")) { abiertas = new Set(); guardarAbiertas(abiertas); }
-if (params.has("todas")) { abiertas = new Set(CANCIONES.map((_, i) => i)); }
-if (!reducido) setInterval(lanzarPetalo, 900);
+if (params.has("todas")) abiertas = new Set(CANCIONES.map((_, i) => i));
+if (!reducido) setInterval(lanzarPetalo, 1100);
 iniciarEntrada();
