@@ -348,3 +348,20 @@ button { font: inherit; color: inherit; }
   .cabeza .p, .cabeza .centro { transition: none !important; }
   .titulo-entrada .letra { animation-duration: .01s; }
 }
+
+.despedida {
+  margin-top: 1.6rem;
+  padding-top: 1.4rem;
+  border-top: 1px solid color-mix(in srgb, var(--rosa) 25%, transparent);
+}
+.despedida p {
+  font-style: italic;
+  font-size: 1.1rem;
+  line-height: 1.5;
+  max-width: 24rem;
+  margin: 0 auto 1.1rem;
+}
+.despedida .btn {
+  display: inline-block;
+  text-decoration: none;
+}
